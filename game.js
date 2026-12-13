@@ -13,7 +13,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} };
 const load = () => { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } };
 const clearSave = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} };
-const deckOf = (type) => ({ control: CONTROL_CARDS, shadow: SHADOW_CARDS, challenge: CHALLENGE_CARDS }[type]);
+const PLAYED_KEY = "inre-citadellet-spelade-omgangar";
+const setOf = () => CARD_SETS[(S && S.set) || 0];         // äldre sparade spel saknar set och spelar omgång 1
+const deckOf = (type) => setOf()[type];
+const cardOf = (type, i) => deckOf(type)[i];
+const loadPlayed = () => { try { return JSON.parse(localStorage.getItem(PLAYED_KEY)) || []; } catch (e) { return []; } };
+const markPlayed = (id) => { try { const p = loadPlayed(); if (!p.includes(id)) localStorage.setItem(PLAYED_KEY, JSON.stringify([...p, id])); } catch (e) {} };
 const roundTypes = () => (S.challenges ? ["control", "shadow", "challenge"] : ["control", "shadow"]);
 let timer = null;      // nedräkning för utmaningskort (sparas inte)
 const name = (i) => esc(S.players[i].name);
@@ -29,10 +34,10 @@ function shadowPoints(diffs) {
 }
 
 // ---------- spelflöde ----------
-function newGame(names, rounds, challenges) {
+function newGame(names, rounds, challenges, set) {
   S = {
     players: names.map((n) => ({ name: n, score: 0, tokens: [] })),
-    rounds, round: 0, vetos: [1, 1], challenges,
+    rounds, round: 0, vetos: [1, 1], challenges, set,
     decks: {},
     cur: null, phase: "intro",
   };
@@ -56,7 +61,7 @@ function startRound() {
 
 function shuffleCardOrder() {
   if (S.cur.type === "control") {
-    const c = CONTROL_CARDS[S.cur.card];
+    const c = cardOf("control", S.cur.card);
     S.cur.itemOrder = shuffle(c.items.map((_, i) => i));
     S.cur.respOrder = shuffle(c.responses.map((_, i) => i));
   }
@@ -101,7 +106,7 @@ function scoreRound() {
   const cur = S.cur;
   let pts, token;
   if (cur.type === "control") {
-    const c = CONTROL_CARDS[cur.card];
+    const c = cardOf("control", cur.card);
     pts = cur.answers.map((a, i) => {
       const correct = c.items.reduce((n, it, k) => n + (a.items[k] === it.c ? 1 : 0), 0);
       // Reaktionen i sig ger inga poäng, så det finns inget "rätt" svar att räkna ut.
@@ -112,7 +117,7 @@ function scoreRound() {
     });
     token = c.virtue;
   } else if (cur.type === "shadow") {
-    const c = SHADOW_CARDS[cur.card];
+    const c = cardOf("shadow", cur.card);
     pts = cur.answers.map((a, i) => {
       const self = arr(cur.answers[other(i)].self);
       const diffs = arr(a.guess).map((g, k) => Math.abs(g - self[k]));
@@ -120,7 +125,7 @@ function scoreRound() {
     });
     token = c.arch;
   } else {
-    const c = CHALLENGE_CARDS[cur.card];
+    const c = cardOf("challenge", cur.card);
     pts = cur.answers.map((a) => ({ total: a.fb.filter(Boolean).length }));
     token = c.token;
   }
@@ -144,7 +149,7 @@ function scoreboard() {
   const chips = (p) => [...VIRTUES, ...ARCHETYPES].map((t) =>
     `<span class="chip ${p.tokens.includes(t) ? "on" : ""}" title="${t}">${t}</span>`).join("");
   return `<header class="board">
-    <div class="round">Runda ${Math.min(S.round + 1, S.rounds)} av ${S.rounds}</div>
+    <div class="round">${setOf().name} · Runda ${Math.min(S.round + 1, S.rounds)} av ${S.rounds}</div>
     <div class="players">
       ${S.players.map((p, i) => `<div class="pl p${i}">
         <div class="pl-top"><span class="pl-name">${esc(p.name)}</span><span class="pl-score">${p.score}</span></div>
@@ -166,16 +171,23 @@ const VIEWS = {
   start() {
     const saved = load();
     const canResume = saved && saved.phase !== "end";
+    const played = loadPlayed();
+    const next = Math.max(0, CARD_SETS.findIndex((cs) => !played.includes(cs.id)));
+    const savedSet = canResume ? CARD_SETS[saved.set || 0] : null;
     return `<section class="hero">
       <h1>Inre Citadellet</h1>
       <p class="sub">Ett spel för två om stoisk ro och jungiansk självkännedom</p>
     </section>
-    ${canResume ? `<div class="card center"><p>Ni har ett pågående spel: ${esc(saved.players[0].name)} mot ${esc(saved.players[1].name)}, runda ${saved.round + 1} av ${saved.rounds}.</p>
+    ${canResume ? `<div class="card center"><p>Ni har ett pågående spel: ${esc(saved.players[0].name)} mot ${esc(saved.players[1].name)}, ${esc(savedSet.name)}, runda ${saved.round + 1} av ${saved.rounds}.</p>
       <button class="btn" data-action="resume">Fortsätt spelet</button></div>` : ""}
     <form class="card" id="setup">
       <h2>Nytt spel</h2>
       <label>Spelare 1<input name="p0" required maxlength="20" placeholder="Namn"></label>
       <label>Spelare 2<input name="p1" required maxlength="20" placeholder="Namn"></label>
+      <label>Frågor
+        <select name="set" id="setPick">${CARD_SETS.map((cs, i) => `<option value="${i}" ${i === next ? "selected" : ""}>${esc(cs.name)}: ${esc(cs.theme)}${played.includes(cs.id) ? " (spelad)" : ""}</option>`).join("")}</select>
+        <span class="hint" id="setDesc">${esc(CARD_SETS[next].desc)}</span>
+      </label>
       <label>Antal rundor
         <select name="rounds"><option>4</option><option selected>6</option><option>8</option><option>9</option><option>10</option><option>12</option></select>
       </label>
@@ -190,6 +202,7 @@ const VIEWS = {
       <p><strong>Dygder och arketyper.</strong> Den som vinner en runda erövrar rundans dygd eller arketyp. Varje unik symbol ger en bonuspoäng i slutet. Det är vägen mot Självet.</p>
       <p><strong>Reflektion.</strong> Varje runda avslutas med en fråga att prata om. Den som fick lägst poäng svarar först.</p>
       <p><strong>Utmaningskort (valfritt).</strong> Korta övningar ur stoisk och jungiansk tradition som ni gör högt, en i taget. Den som lyssnar bockar i vad det gav: <em>Jag lärde mig något nytt om dig</em>, <em>Det berörde mig</em> och <em>Det kändes ärligt och modigt</em>. Varje ruta ger 1 poäng. Med utmaningskort roterar spelet mellan alla tre rundtyperna.</p>
+      <p><strong>Omgångar.</strong> Frågorna är indelade i omgångar med helt olika kort. Har ni redan spelat en omgång väljer ni nästa, så får ni nya situationer, påståenden och övningar. Spelet kommer ihåg vilka omgångar ni har spelat på den här enheten och föreslår nästa ospelade.</p>
       <p><strong>Veto.</strong> Var och en har ett veto per spel och kan använda det för att byta ut ett kort som känns fel just i dag.</p>
     </details>`;
   },
@@ -199,18 +212,18 @@ const VIEWS = {
     const vetoBtns = [0, 1].filter((i) => S.vetos[i]).map((i) =>
       `<button class="btn ghost small" data-action="veto" data-p="${i}">Veto (${name(i)})</button>`).join("");
     if (type === "challenge") {
-      const c = CHALLENGE_CARDS[card];
+      const c = cardOf("challenge", card);
       return `<div class="card"><div class="kind">Utmaning · ${c.school} · ${c.token}</div>
         <h2>${c.title}</h2><p class="lead">${c.task}</p>
         <p class="hint">Här svarar ingen i hemlighet. Ni turas om: den ena gör utmaningen och den andra lyssnar och ger återkoppling. Sedan byter ni.</p>
         <div class="row"><button class="btn" data-action="perform">${name(S.cur.first)} börjar</button>${vetoBtns}</div></div>`;
     }
     const body = type === "control"
-      ? `<div class="kind">Kontrolldikotomin · ${CONTROL_CARDS[card].virtue}</div>
-         <h2>${CONTROL_CARDS[card].title}</h2><p class="lead">${CONTROL_CARDS[card].text}</p>
+      ? `<div class="kind">Kontrolldikotomin · ${cardOf("control", card).virtue}</div>
+         <h2>${cardOf("control", card).title}</h2><p class="lead">${cardOf("control", card).text}</p>
          <p class="hint">Var och en avgör i hemlighet vad som ligger i er makt, hur ni skulle reagera och hur ni tror att den andra skulle reagera.</p>`
-      : `<div class="kind">Skuggspegeln · ${SHADOW_CARDS[card].arch}</div>
-         <h2>Hur väl stämmer det här på dig?</h2><p class="lead">”${SHADOW_CARDS[card].trait}”</p>
+      : `<div class="kind">Skuggspegeln · ${cardOf("shadow", card).arch}</div>
+         <h2>Hur väl stämmer det här på dig?</h2><p class="lead">”${cardOf("shadow", card).trait}”</p>
          <p class="hint">Var och en svarar i hemlighet om sig själv och gissar sedan vad den andra svarade.</p>`;
     return `<div class="card">${body}
       <div class="row"><button class="btn" data-action="handover">${name(S.cur.first)} börjar</button>${vetoBtns}</div></div>`;
@@ -227,7 +240,7 @@ const VIEWS = {
   input() {
     const p = S.cur.who;
     if (S.cur.type === "control") {
-      const c = CONTROL_CARDS[S.cur.card];
+      const c = cardOf("control", S.cur.card);
       draft = draft || { items: c.items.map(() => null), resp: null, guess: null };
       return `<div class="card">
         <div class="kind">${name(p)} svarar i hemlighet</div>
@@ -246,7 +259,7 @@ const VIEWS = {
         <div class="opts">${S.cur.respOrder.map((r) => `<button class="opt" data-action="guessResp" data-r="${r}">${c.responses[r].t}</button>`).join("")}</div>
         <button class="btn" data-action="submit" id="submit" disabled>Lås mitt svar</button></div>`;
     }
-    const c = SHADOW_CARDS[S.cur.card];
+    const c = cardOf("shadow", S.cur.card);
     const ctx = ctxOf(c);
     draft = draft || { self: ctx.map(() => null), guess: ctx.map(() => null) };
     const scale = (key) => ctx.map((cx, k) => `${cx ? `<div class="ctx">${cx}</div>` : ""}
@@ -263,7 +276,7 @@ const VIEWS = {
   },
 
   perform() {
-    const c = CHALLENGE_CARDS[S.cur.card];
+    const c = cardOf("challenge", S.cur.card);
     const p = S.cur.who, l = other(p);
     draft = draft || { fb: CHALLENGE_FEEDBACK.map(() => false) };
     return `<div class="card">
@@ -294,7 +307,7 @@ const VIEWS = {
       : `<p class="token">Ingen erövrar ${result.token} den här gången.</p>`;
     let body;
     if (type === "control") {
-      const c = CONTROL_CARDS[card];
+      const c = cardOf("control", card);
       const mark = (ok) => `<span class="${ok ? "good" : "bad"}">${ok ? "✓" : "✗"}</span>`;
       body = `<h2>${c.title}</h2>
         <table class="res"><thead><tr><th></th><th>Facit</th><th>${name(0)}</th><th>${name(1)}</th></tr></thead><tbody>
@@ -321,7 +334,7 @@ const VIEWS = {
           ? `<p class="hint">Att erkänna att man inte alltid lever upp till idealet är början på all stoisk övning. Vad skulle krävas för att välja idealet nästa gång?</p>` : ""}
         <p class="insight">${c.insight}</p>${quoteBlock(c.quote)}`;
     } else if (type === "challenge") {
-      const c = CHALLENGE_CARDS[card];
+      const c = cardOf("challenge", card);
       body = `<div class="kind">Utmaning · ${c.school}</div><h2>${c.title}</h2>
         ${[0, 1].map((i) => {
           const got = CHALLENGE_FEEDBACK.filter((_, k) => answers[i].fb[k]);
@@ -329,7 +342,7 @@ const VIEWS = {
         }).join("")}
         <p class="insight">${c.insight}</p>${quoteBlock(c.quote)}`;
     } else {
-      const c = SHADOW_CARDS[card];
+      const c = cardOf("shadow", card);
       const ctx = ctxOf(c);
       const mirror = ctx.length === 1
         ? `<div class="mirror">${[0, 1].map((i) => `<div class="p${i}">
@@ -372,6 +385,7 @@ const VIEWS = {
     const final = S.players.map((p) => ({ ...p, bonus: p.tokens.length, total: p.score + p.tokens.length }));
     const w = final[0].total === final[1].total ? null : (final[0].total > final[1].total ? 0 : 1);
     clearSave();
+    markPlayed(setOf().id);
     return `<section class="hero">
       <h1>${w === null ? "Oavgjort" : `${esc(final[w].name)} vinner`}</h1>
       <p class="sub">${w === null ? "Två vägar mot Självet, lika långt komna." : "Men i det här spelet har båda kommit närmare varandra."}</p></section>
@@ -406,7 +420,12 @@ app.addEventListener("submit", (e) => {
   const f = new FormData(e.target);
   const names = [f.get("p0").trim(), f.get("p1").trim()];
   if (!names[0] || !names[1]) return;
-  newGame(names, parseInt(f.get("rounds"), 10), f.get("challenges") === "on");
+  newGame(names, parseInt(f.get("rounds"), 10), f.get("challenges") === "on", parseInt(f.get("set"), 10) || 0);
+});
+
+app.addEventListener("change", (e) => {
+  if (e.target.id !== "setPick") return;
+  document.getElementById("setDesc").textContent = CARD_SETS[+e.target.value].desc;
 });
 
 app.addEventListener("click", (e) => {
