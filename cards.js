@@ -403,3 +403,17 @@ const CHALLENGE_FEEDBACK = [
   "Det berörde mig",
   "Det kändes ärligt och modigt",
 ];
+
+// Alla omgångar. Omgång 1 finns här ovan, och de följande omgångarna läggs till från egna filer
+// (cards-2.js, cards-3.js och så vidare) med CARD_SETS.push. Varje omgång har egna kort av alla tre typerna.
+const CARD_SETS = [
+  {
+    id: 1,
+    name: "Omgång 1",
+    theme: "Grunden",
+    desc: "Vardagssituationer, de klassiska skuggfrågorna och de första övningarna. Börja här om ni spelar för första gången.",
+    control: CONTROL_CARDS,
+    shadow: SHADOW_CARDS,
+    challenge: CHALLENGE_CARDS,
+  },
+];

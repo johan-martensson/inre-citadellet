@@ -13,10 +13,22 @@ Ni spelar på en och samma enhet och lämnar över den när någon ska svara i h
 
 Varje runda avslutas med en reflektionsfråga att prata om. Den som vinner en runda erövrar en dygd eller en arketyp, och varje sådan symbol ger en bonuspoäng i slutet.
 
+## Omgångar
+
+Korten är indelade i fyra omgångar med helt olika frågor, så att ni kan spela igen utan att få samma kort:
+
+1. **Grunden:** vardagssituationer, de klassiska skuggfrågorna och de första övningarna.
+2. **Vardagen:** jobbet, hemmet, tiden och skärmarna.
+3. **Vi två:** närhet, gräl, svartsjuka, familj och vänner.
+4. **Livets stora frågor:** förändring, åldrande, förlust och mening.
+
+Ni väljer omgång när ni startar ett spel. Spelet kommer ihåg vilka omgångar ni har spelat på enheten och föreslår nästa ospelade.
+
 ## Filer
 
 - `index.html` är själva sidan.
-- `cards.js` innehåller allt kortinnehåll. Här lägger du till eller ändrar kort.
+- `cards.js` innehåller omgång 1 och listan över alla omgångar (`CARD_SETS`).
+- `cards-2.js`, `cards-3.js` och `cards-4.js` innehåller omgång 2–4. En ny omgång läggs till som en egen fil med `CARD_SETS.push(...)` och en `<script>`-rad i `index.html`.
 - `game.js` innehåller spellogiken.
 - `style.css` styr utseendet, med ljust och mörkt läge.
 
